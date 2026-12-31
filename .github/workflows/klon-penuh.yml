@@ -1,36 +1,124 @@
 name: Klon Penuh
-on: workflow_dispatch
-concurrency: klon-penuh
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: klon-penuh
+  cancel-in-progress: false
+
 jobs:
   klon:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     env:
       SOURCE_DB_URL: ${{ secrets.SOURCE_DB_URL }}
       TARGET_DB_URL: ${{ secrets.TARGET_DB_URL }}
       SOURCE_REF: ${{ secrets.SOURCE_REF }}
       TARGET_REF: ${{ secrets.TARGET_REF }}
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
     steps:
-      - uses: supabase/setup-cli@v1
+      - name: Pasang Supabase CLI
+        uses: supabase/setup-cli@v1
         with:
           version: latest
-      - name: Semak sasaran kosong
+
+      - name: Semak konfigurasi projek
+        shell: bash
         run: |
-          [ "$SOURCE_REF" != "$TARGET_REF" ] || { echo "Sumber dan sasaran sama"; exit 1; }
-          n=$(psql "$TARGET_DB_URL" -tAc "select count(*) from pg_tables where schemaname='public'")
-          [ "$n" = "0" ] || { echo "Sasaran ada $n jadual. Guna projek kosong."; exit 1; }
-      - name: Salin database
+          set -Eeuo pipefail
+
+          # Ref ditetapkan secara tepat supaya P2 tidak tersalah menjadi sasaran.
+          EXPECTED_SOURCE="djvhlpydpecytltwrmeg"
+          EXPECTED_TARGET="bmnigjlxkcysinbyxmui"
+
+          for name in SOURCE_REF TARGET_REF SOURCE_DB_URL TARGET_DB_URL SUPABASE_ACCESS_TOKEN; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::GitHub Actions Secret $name tiada atau kosong."
+              exit 1
+            fi
+          done
+
+          if [ "$SOURCE_REF" != "$EXPECTED_SOURCE" ]; then
+            echo "::error::SOURCE_REF mesti tepat P2 ($EXPECTED_SOURCE)."
+            exit 1
+          fi
+          if [ "$TARGET_REF" != "$EXPECTED_TARGET" ]; then
+            echo "::error::TARGET_REF mesti tepat P3 ($EXPECTED_TARGET)."
+            exit 1
+          fi
+          if [ "$SOURCE_REF" = "$TARGET_REF" ]; then
+            echo "::error::Sumber dan sasaran tidak boleh sama."
+            exit 1
+          fi
+
+          # URL Supabase biasanya mengandungi project ref pada hostname
+          # (direct connection) atau username (Session Pooler).
+          if [[ "$SOURCE_DB_URL" != *"$SOURCE_REF"* ]]; then
+            echo "::error::SOURCE_DB_URL tidak kelihatan milik P2. Semak URL direct/pooler."
+            exit 1
+          fi
+          if [[ "$TARGET_DB_URL" != *"$TARGET_REF"* ]]; then
+            echo "::error::TARGET_DB_URL tidak kelihatan milik P3. Semak URL Session Pooler."
+            exit 1
+          fi
+
+          echo "Konfigurasi sah: P2 ialah sumber dan P3 ialah sasaran."
+          echo "Nilai rahsia tidak dipaparkan."
+
+      - name: Sediakan dump daripada P2
+        shell: bash
         run: |
+          set -Eeuo pipefail
           supabase db dump --db-url "$SOURCE_DB_URL" -f roles.sql --role-only
           supabase db dump --db-url "$SOURCE_DB_URL" -f schema.sql
-          supabase db dump --db-url "$SOURCE_DB_URL" -f data.sql --use-copy --data-only -x storage.objects -x storage.buckets_vectors -x storage.vector_indexes
-          psql --single-transaction --variable ON_ERROR_STOP=1 -f roles.sql -f schema.sql -c 'SET session_replication_role = replica' -f data.sql -d "$TARGET_DB_URL"
-      - name: Salin Edge Functions
+          supabase db dump --db-url "$SOURCE_DB_URL" -f data.sql --use-copy --data-only \
+            -x storage.objects -x storage.buckets_vectors -x storage.vector_indexes
+
+          test -s roles.sql
+          test -s schema.sql
+          test -s data.sql
+          echo "Dump P2 siap. P3 belum diubah."
+
+      - name: Kosongkan skema public P3 dan pulihkan database
+        shell: bash
         run: |
+          set -Eeuo pipefail
+
+          # Perlindungan tambahan sebelum arahan pemadaman.
+          [ "$SOURCE_REF" = "djvhlpydpecytltwrmeg" ]
+          [ "$TARGET_REF" = "bmnigjlxkcysinbyxmui" ]
+          [ "$SOURCE_REF" != "$TARGET_REF" ]
+
+          # Padam objek lama dalam public sahaja. Skema sistem auth/storage
+          # dan data storan tidak disentuh oleh arahan ini.
+          psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DROP SCHEMA IF EXISTS public CASCADE;
+          CREATE SCHEMA public;
+          GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
+          GRANT ALL ON SCHEMA public TO postgres, service_role;
+          SQL
+
+          # Pulihkan roles, struktur dan data daripada dump P2.
+          psql "$TARGET_DB_URL" --single-transaction -v ON_ERROR_STOP=1 \
+            -f roles.sql -f schema.sql -f data.sql
+
+      - name: Salin Edge Functions P2 ke P3
+        shell: bash
+        run: |
+          set -Eeuo pipefail
           supabase init
-          supabase functions list --project-ref "$SOURCE_REF" -o json > f.json
-          jq -r '.[] | "\(.slug) \(.verify_jwt)"' f.json | while read -r slug jwt; do
+          supabase functions list --project-ref "$SOURCE_REF" -o json > functions.json
+          jq -e 'type == "array"' functions.json >/dev/null
+
+          jq -r '.[] | [.slug, ((.verify_jwt // true) | tostring)] | @tsv' functions.json |
+          while IFS="$(printf '\t')" read -r slug jwt; do
+            [ -n "$slug" ] || continue
             supabase functions download "$slug" --project-ref "$SOURCE_REF" --use-api
-            flag=""; [ "$jwt" = "false" ] && flag="--no-verify-jwt"
-            supabase functions deploy "$slug" --project-ref "$TARGET_REF" --use-api $flag < /dev/null
+            if [ "$jwt" = "false" ]; then
+              supabase functions deploy "$slug" --project-ref "$TARGET_REF" --use-api --no-verify-jwt
+            else
+              supabase functions deploy "$slug" --project-ref "$TARGET_REF" --use-api
+            fi
           done
