@@ -1,110 +1,15 @@
-/**
- * Maya Supabase Client Router - AS-SHOP
- * Intelligent Multi-Project Routing, Session Preservation, Fast Failover & Delta Auto-Sync
- */
-(function() {
-  const CONFIG = {
-    p1Url: window.AS_SHOP_P1_URL || 'https://project1.supabase.co',
-    p1Anon: window.AS_SHOP_P1_ANON || '',
-    p2Url: window.AS_SHOP_P2_URL || 'https://project2.supabase.co',
-    p2Anon: window.AS_SHOP_P2_ANON || '',
-    healthCheckInterval: 5 * 60 * 1000 // 5 minit
-  };
-
-  let currentMode = localStorage.getItem('as_shop_mode') || 'primary';
-  let failoverTs = localStorage.getItem('as_shop_failover_ts') || null;
-
-  function getTargetConfig() {
-    if (currentMode === 'backup') {
-      return { url: CONFIG.p2Url, anon: CONFIG.p2Anon };
-    }
-    return { url: CONFIG.p1Url, anon: CONFIG.p1Anon };
-  }
-
-  async function triggerAutoSync() {
-    try {
-      console.log('[Maya Router] Memulakan penyelarasan delta dari Project 2 ke Project 1...');
-      const res = await fetch(`${CONFIG.p2Url}/functions/v1/as-shop-ai-workforce`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': CONFIG.p2Anon,
-          'Authorization': `Bearer ${CONFIG.p2Anon}`
-        },
-        body: JSON.stringify({ action: 'auto_sync_delta', target: 'project_1' })
-      });
-      if (res.ok) {
-        console.log('[Maya Router] Penyelarasan delta berjaya diselesaikan.');
-      }
-    } catch (e) {
-      console.warn('[Maya Router] Gagal menjalankan auto-sync delta:', e);
-    }
-  }
-
-  async function checkHealth() {
-    if (currentMode !== 'backup') return;
-    try {
-      const res = await fetch(`${CONFIG.p1Url}/auth/v1/health`, {
-        headers: { 'apikey': CONFIG.p1Anon }
-      });
-      if (res.ok) {
-        console.log('[Maya Router] Project 1 telah pulih. Menjalankan auto-sync...');
-        await triggerAutoSync();
-        currentMode = 'primary';
-        localStorage.setItem('as_shop_mode', 'primary');
-        localStorage.removeItem('as_shop_failover_ts');
-        console.log('[Maya Router] Mod dikembalikan kepada primary.');
-      }
-    } catch (e) {
-      // Masih dalam mod backup
-    }
-  }
-
-  setInterval(checkHealth, CONFIG.healthCheckInterval);
-
-  window.mayaFetchWithFailover = async function(endpoint, options = {}) {
-    options.headers = options.headers || {};
-    let target = getTargetConfig();
-
-    options.headers['apikey'] = target.anon;
-    if (!options.headers['Authorization']) {
-      const userToken = localStorage.getItem('supabase_user_token');
-      if (userToken) {
-        options.headers['Authorization'] = `Bearer ${userToken}`;
-      } else {
-        options.headers['Authorization'] = `Bearer ${target.anon}`;
-      }
-    }
-
-    const fullUrl = `${target.url}${endpoint}`;
-    try {
-      const res = await fetch(fullUrl, options);
-      if ((res.status === 402 || res.status >= 500) && currentMode === 'primary') {
-        console.warn(`[Maya Router] Ralat ${res.status} dikesan pada Project 1. Beralih ke Project 2 (Backup)...`);
-        currentMode = 'backup';
-        failoverTs = new Date().toISOString();
-        localStorage.setItem('as_shop_mode', 'backup');
-        localStorage.setItem('as_shop_failover_ts', failoverTs);
-
-        // Cuba semula pada Project 2
-        const backupTarget = getTargetConfig();
-        options.headers['apikey'] = backupTarget.anon;
-        return await fetch(`${backupTarget.url}${endpoint}`, options);
-      }
-      return res;
-    } catch (err) {
-      if (currentMode === 'primary') {
-        console.warn('[Maya Router] Sambungan Project 1 gagal. Beralih ke Project 2...', err);
-        currentMode = 'backup';
-        failoverTs = new Date().toISOString();
-        localStorage.setItem('as_shop_mode', 'backup');
-        localStorage.setItem('as_shop_failover_ts', failoverTs);
-
-        const backupTarget = getTargetConfig();
-        options.headers['apikey'] = backupTarget.anon;
-        return await fetch(`${backupTarget.url}${endpoint}`, options);
-      }
-      throw err;
-    }
-  };
-})();
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AS SHOP - Global Commerce</title>
+  <script src="./maya/supabase-client-router.js"></script>
+</head>
+<body>
+  <div id="app">
+    <h1>AS SHOP Global Commerce</h1>
+    <p>Sistem sedang beroperasi di bawah pengurusan Maya Omniscient.</p>
+  </div>
+</body>
+</html>
