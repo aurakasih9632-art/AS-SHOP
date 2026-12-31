@@ -1,15 +1,69 @@
-<!DOCTYPE html>
-<html lang="ms">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AS SHOP - Global Commerce</title>
-  <script src="./maya/supabase-client-router.js"></script>
-</head>
-<body>
-  <div id="app">
-    <h1>AS SHOP Global Commerce</h1>
-    <p>Sistem sedang beroperasi di bawah pengurusan Maya Omniscient.</p>
-  </div>
-</body>
-</html>
+/**
+ * AS SHOP Global Commerce - Complete Smart Router (Browser Version)
+ * Menyelaras sambungan dinamik antara Project 1 dan Project 2 dengan failover automatik.
+ */
+(function(window) {
+  const P1_URL = 'https://pewogm5y.supabase.co';
+  const P1_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBld29nbTV5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDAwMDAwMDB9.placeholder_p1';
+  const P2_URL = 'https://secondary-project.supabase.co';
+  const P2_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNlY29uZGFyeSIsInJvbGUiOiJhbm9uIiwiaWF0IjoxNzQwMDAwMDAwfC5wbGFjZWhvbGRlcl9wMg==';
+
+  let activeProject = 'primary';
+  let lastFailedTimestamp = 0;
+  const FAILOVER_COOLDOWN = 60000; // 1 minit
+
+  async function smartFetch(endpoint, options = {}) {
+    const url = activeProject === 'primary' ? `${P1_URL}${endpoint}` : `${P2_URL}${endpoint}`;
+    const anonKey = activeProject === 'primary' ? P1_ANON : P2_ANON;
+
+    options.headers = options.headers || {};
+    options.headers['apikey'] = anonKey;
+    options.headers['Authorization'] = options.headers['Authorization'] || `Bearer ${anonKey}`;
+
+    try {
+      const response = await fetch(url, options);
+      if ((response.status === 402 || response.status >= 500) && activeProject === 'primary') {
+        console.warn(`[ASRouter] Primary project error (${response.status}). Failing over to Project 2...`);
+        activeProject = 'backup';
+        lastFailedTimestamp = Date.now();
+        // Cuba semula dengan Project 2
+        const backupUrl = `${P2_URL}${endpoint}`;
+        options.headers['apikey'] = P2_ANON;
+        options.headers['Authorization'] = `Bearer ${P2_ANON}`;
+        return await fetch(backupUrl, options);
+      }
+      return response;
+    } catch (error) {
+      if (activeProject === 'primary') {
+        console.warn('[ASRouter] Network error on Primary. Switching to Project 2...', error);
+        activeProject = 'backup';
+        lastFailedTimestamp = Date.now();
+        const backupUrl = `${P2_URL}${endpoint}`;
+        options.headers['apikey'] = P2_ANON;
+        options.headers['Authorization'] = `Bearer ${P2_ANON}`;
+        return await fetch(backupUrl, options);
+      }
+      throw error;
+    }
+  }
+
+  // Semakan kesihatan latar belakang setiap 5 minit
+  setInterval(async () => {
+    if (activeProject === 'backup') {
+      try {
+        const res = await fetch(`${P1_URL}/rest/v1/`, { headers: { 'apikey': P1_ANON } });
+        if (res.ok || res.status < 500) {
+          console.log('[ASRouter] Primary project recovered. Restoring primary status.');
+          activeProject = 'primary';
+        }
+      } catch (e) {
+        // Masih belum pulih, kekal di backup
+      }
+    }
+  }, 300000);
+
+  window.ASRouter = {
+    smartFetch,
+    getActiveProject: () => activeProject
+  };
+})(window);
