@@ -1,77 +1,110 @@
 /**
- * AS SHOP Advanced Supabase Smart Router
- * Features: Session Token Preservation, Fast Auto-Failover (402, 5xx), 5-Min Smart Health Check, and Auto-Sync Trigger.
+ * Maya Supabase Client Router - AS-SHOP
+ * Intelligent Multi-Project Routing, Session Preservation, Fast Failover & Delta Auto-Sync
  */
 (function() {
   const CONFIG = {
-    p1Url: window.ENV_P1_URL || '',
-    p2Url: window.ENV_P2_URL || '',
-    p1Anon: window.ENV_P1_ANON || '',
-    p2Anon: window.ENV_P2_ANON || '',
-    healthCheckInterval: 5 * 60 * 1000, // 5 minutes
-    storageKeyMode: 'as_active_db_mode',
-    storageKeyTs: 'as_failover_ts'
+    p1Url: window.AS_SHOP_P1_URL || 'https://project1.supabase.co',
+    p1Anon: window.AS_SHOP_P1_ANON || '',
+    p2Url: window.AS_SHOP_P2_URL || 'https://project2.supabase.co',
+    p2Anon: window.AS_SHOP_P2_ANON || '',
+    healthCheckInterval: 5 * 60 * 1000 // 5 minit
   };
 
-  function getMode() {
-    return localStorage.getItem(CONFIG.storageKeyMode) || 'primary';
+  let currentMode = localStorage.getItem('as_shop_mode') || 'primary';
+  let failoverTs = localStorage.getItem('as_shop_failover_ts') || null;
+
+  function getTargetConfig() {
+    if (currentMode === 'backup') {
+      return { url: CONFIG.p2Url, anon: CONFIG.p2Anon };
+    }
+    return { url: CONFIG.p1Url, anon: CONFIG.p1Anon };
   }
 
-  function setMode(mode) {
-    localStorage.setItem(CONFIG.storageKeyMode, mode);
-    localStorage.setItem(CONFIG.storageKeyTs, Date.now().toString());
+  async function triggerAutoSync() {
+    try {
+      console.log('[Maya Router] Memulakan penyelarasan delta dari Project 2 ke Project 1...');
+      const res = await fetch(`${CONFIG.p2Url}/functions/v1/as-shop-ai-workforce`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': CONFIG.p2Anon,
+          'Authorization': `Bearer ${CONFIG.p2Anon}`
+        },
+        body: JSON.stringify({ action: 'auto_sync_delta', target: 'project_1' })
+      });
+      if (res.ok) {
+        console.log('[Maya Router] Penyelarasan delta berjaya diselesaikan.');
+      }
+    } catch (e) {
+      console.warn('[Maya Router] Gagal menjalankan auto-sync delta:', e);
+    }
   }
 
-  // Smart fetch wrapper preserving user Authorization header and handling failover
-  window.asSupabaseFetch = async function(endpoint, options = {}) {
-    let mode = getMode();
-    let targetUrl = mode === 'backup' ? CONFIG.p2Url : CONFIG.p1Url;
-    let targetAnon = mode === 'backup' ? CONFIG.p2Anon : CONFIG.p1Anon;
+  async function checkHealth() {
+    if (currentMode !== 'backup') return;
+    try {
+      const res = await fetch(`${CONFIG.p1Url}/auth/v1/health`, {
+        headers: { 'apikey': CONFIG.p1Anon }
+      });
+      if (res.ok) {
+        console.log('[Maya Router] Project 1 telah pulih. Menjalankan auto-sync...');
+        await triggerAutoSync();
+        currentMode = 'primary';
+        localStorage.setItem('as_shop_mode', 'primary');
+        localStorage.removeItem('as_shop_failover_ts');
+        console.log('[Maya Router] Mod dikembalikan kepada primary.');
+      }
+    } catch (e) {
+      // Masih dalam mod backup
+    }
+  }
 
+  setInterval(checkHealth, CONFIG.healthCheckInterval);
+
+  window.mayaFetchWithFailover = async function(endpoint, options = {}) {
     options.headers = options.headers || {};
-    // Preserve existing user Authorization header if present, otherwise use anon key
-    if (!options.headers['Authorization'] && !options.headers['authorization']) {
-      options.headers['apikey'] = targetAnon;
-      options.headers['Authorization'] = `Bearer ${targetAnon}`;
+    let target = getTargetConfig();
+
+    options.headers['apikey'] = target.anon;
+    if (!options.headers['Authorization']) {
+      const userToken = localStorage.getItem('supabase_user_token');
+      if (userToken) {
+        options.headers['Authorization'] = `Bearer ${userToken}`;
+      } else {
+        options.headers['Authorization'] = `Bearer ${target.anon}`;
+      }
     }
 
+    const fullUrl = `${target.url}${endpoint}`;
     try {
-      const response = await fetch(`${targetUrl}${endpoint}`, options);
-      if (mode === 'primary' && (response.status === 402 || response.status >= 500)) {
-        console.warn(`[AS Router] Project 1 error (${response.status}). Switching to Backup Project 2.`);
-        setMode('backup');
-        // Retry immediately on backup
-        return window.asSupabaseFetch(endpoint, options);
+      const res = await fetch(fullUrl, options);
+      if ((res.status === 402 || res.status >= 500) && currentMode === 'primary') {
+        console.warn(`[Maya Router] Ralat ${res.status} dikesan pada Project 1. Beralih ke Project 2 (Backup)...`);
+        currentMode = 'backup';
+        failoverTs = new Date().toISOString();
+        localStorage.setItem('as_shop_mode', 'backup');
+        localStorage.setItem('as_shop_failover_ts', failoverTs);
+
+        // Cuba semula pada Project 2
+        const backupTarget = getTargetConfig();
+        options.headers['apikey'] = backupTarget.anon;
+        return await fetch(`${backupTarget.url}${endpoint}`, options);
       }
-      return response;
+      return res;
     } catch (err) {
-      if (mode === 'primary') {
-        console.warn('[AS Router] Project 1 connection failed. Switching to Backup Project 2.', err);
-        setMode('backup');
-        return window.asSupabaseFetch(endpoint, options);
+      if (currentMode === 'primary') {
+        console.warn('[Maya Router] Sambungan Project 1 gagal. Beralih ke Project 2...', err);
+        currentMode = 'backup';
+        failoverTs = new Date().toISOString();
+        localStorage.setItem('as_shop_mode', 'backup');
+        localStorage.setItem('as_shop_failover_ts', failoverTs);
+
+        const backupTarget = getTargetConfig();
+        options.headers['apikey'] = backupTarget.anon;
+        return await fetch(`${backupTarget.url}${endpoint}`, options);
       }
       throw err;
     }
   };
-
-  // Background 5-min health check for Primary recovery and auto-sync
-  setInterval(async () => {
-    if (getMode() === 'backup') {
-      try {
-        const res = await fetch(`${CONFIG.p1Url}/auth/v1/health`, { method: 'GET' });
-        if (res.ok) {
-          console.info('[AS Router] Project 1 recovered. Triggering sync and reverting to primary.');
-          // Trigger optional auto-sync endpoint before reverting
-          try {
-            await fetch(`${CONFIG.p2Url}/functions/v1/auto-sync-delta`, { method: 'POST' });
-          } catch (syncErr) {
-            console.error('[AS Router] Auto-sync delta trigger error:', syncErr);
-          }
-          setMode('primary');
-        }
-      } catch (e) {
-        // Still offline, remain in backup mode silently
-      }
-    }
-  }, CONFIG.healthCheckInterval);
 })();
