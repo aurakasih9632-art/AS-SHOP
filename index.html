@@ -1,12 +1,84 @@
-<!DOCTYPE html>
-<html lang="ms">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AS SHOP Global Commerce</title>
-</head>
-<body>
-  <div id="app">AS SHOP System Active</div>
-  <script src="./maya/supabase-client-router.js"></script>
-</body>
-</html>
+/**
+ * AS SHOP Supabase Client Smart Router & Failover Interceptor
+ * Projek 1: feoalohcptktytoasbfl.supabase.co
+ * Projek 2 (Failover/Egress Shield): djvhlpydpecytltwrmeg.supabase.co
+ */
+
+const CONFIG = {
+  p1Url: 'https://feoalohcptktytoasbfl.supabase.co',
+  p1AnonKey: 'SUPABASE_P1_ANON_KEY_PLACEHOLDER',
+  p2Url: 'https://djvhlpydpecytltwrmeg.supabase.co',
+  p2AnonKey: 'SUPABASE_P2_ANON_KEY_PLACEHOLDER',
+  healthCheckInterval: 1800000 // 30 minit
+};
+
+let activeUrl = CONFIG.p1Url;
+let activeKey = CONFIG.p1AnonKey;
+
+async function checkHealthAndSync() {
+  const lastCheck = localStorage.getItem('as_last_health_check');
+  const now = Date.now();
+  if (lastCheck && now - parseInt(lastCheck) < CONFIG.healthCheckInterval) return;
+
+  try {
+    const res = await fetch(`${CONFIG.p1Url}/auth/v1/health`, {
+      headers: { 'apikey': CONFIG.p1AnonKey }
+    });
+    if (res.ok) {
+      localStorage.setItem('as_last_health_check', now.toString());
+      if (activeUrl !== CONFIG.p1Url) {
+        activeUrl = CONFIG.p1Url;
+        activeKey = CONFIG.p1AnonKey;
+        console.log('[AS SHOP Router] Project 1 pulih. Mengalih semula trafik ke P1.');
+        // Panggil sync-back-to-p1
+        fetch(`${CONFIG.p2Url}/functions/v1/sync-back-to-p1`, {
+          method: 'POST',
+          headers: { 'apikey': CONFIG.p2AnonKey, 'Content-Type': 'application/json' }
+        }).catch(() => {});
+      }
+    }
+  } catch (e) {
+    // P1 masih down
+  }
+}
+
+// Interceptor fetch global
+const originalFetch = window.fetch;
+window.fetch = async function(resource, init) {
+  let url = typeof resource === 'string' ? resource : resource instanceof URL ? resource.toString() : resource.url;
+  
+  if (url.includes(CONFIG.p1Url)) {
+    await checkHealthAndSync();
+    const targetUrl = url.replace(CONFIG.p1Url, activeUrl);
+    const headers = new Headers(init?.headers || {});
+    if (!headers.has('apikey')) {
+      headers.set('apikey', activeKey);
+    }
+    
+    try {
+      const response = await originalFetch(targetUrl, { ...init, headers });
+      if (response.status === 402 || response.status >= 500) {
+        if (activeUrl === CONFIG.p1Url) {
+          activeUrl = CONFIG.p2Url;
+          activeKey = CONFIG.p2AnonKey;
+          console.warn('[AS SHOP Router] P1 ralat (402/5xx). Failover ke P2.');
+          const fallbackUrl = url.replace(CONFIG.p1Url, activeUrl);
+          headers.set('apikey', activeKey);
+          return await originalFetch(fallbackUrl, { ...init, headers });
+        }
+      }
+      return response;
+    } catch (err) {
+      if (activeUrl === CONFIG.p1Url) {
+        activeUrl = CONFIG.p2Url;
+        activeKey = CONFIG.p2AnonKey;
+        const fallbackUrl = url.replace(CONFIG.p1Url, activeUrl);
+        headers.set('apikey', activeKey);
+        return await originalFetch(fallbackUrl, { ...init, headers });
+      }
+      throw err;
+    }
+  }
+  
+  return originalFetch(resource, init);
+};
