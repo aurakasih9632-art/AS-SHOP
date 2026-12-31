@@ -1,84 +1,91 @@
-/**
- * AS SHOP Supabase Client Router & Failover Interceptor
- * Projek 1: feoalohcptktytoasbfl (Primary)
- * Projek 2: djvhlpydpecytltwrmeg (Failover / Sync Target)
- */
+(function() {
+    const CONFIG = {
+        p1Url: 'https://feoalohcptktytoasbfl.supabase.co',
+        p1AnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZlb2Fsb2hjcHRrdHl0b2FzYmZsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0OTI2ODAsImV4cCI6MjExMjA2ODY4MH0.QBrrAaK95kZ6GZxJ_VnpHT2Ke7_gVXobiuGI1_tgM-4',
+        p2Url: 'https://djvhlpydpecytltwrmeg.supabase.co',
+        p2AnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqdmhscHlkcGVjeXRsdHdybWVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxMTU4MDksImV4cCI6MjExMzY5MTgwOX0.JfUpTxGCc_zWdyU0G0iLlKu7EF7rvEDJAMgYrl6ilec',
+        healthCheckInterval: 1800000
+    };
 
-const CONFIG = {
-  p1Url: 'https://feoalohcptktytoasbfl.supabase.co',
-  p1AnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZlb2Fsb2hjcHRrdHl0b2FzYmZsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njc3NzAyNzYsImV4cCI6MjA4MzM0NjI3Nn0.feoalohcptktytoasbfl_placeholder_key',
-  p2Url: 'https://djvhlpydpecytltwrmeg.supabase.co',
-  p2AnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqdmhscHlkcGVjeXRsdHdybWVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njc3NzAyNzYsImV4cCI6MjA4MzM0NjI3Nn0.djvhlpydpecytltwrmeg_placeholder_key',
-  healthCheckIntervalMs: 1800000 // 30 minit
-};
+    let activeUrl = CONFIG.p1Url;
+    let activeAnonKey = CONFIG.p1AnonKey;
 
-let activeUrl = CONFIG.p1Url;
-let activeKey = CONFIG.p1AnonKey;
+    const originalFetch = window.fetch;
+    window.fetch = async function(resource, init = {}) {
+        let url = typeof resource === 'string' ? resource : resource.url;
+        
+        if (url.includes(CONFIG.p1Url)) {
+            url = url.replace(CONFIG.p1Url, activeUrl);
+        }
 
-async function checkProject1HealthAndSync() {
-  const lastCheck = localStorage.getItem('as_last_health_check');
-  const now = Date.now();
-  if (lastCheck && now - parseInt(lastCheck) < CONFIG.healthCheckIntervalMs) {
-    return;
-  }
+        init.headers = init.headers || {};
+        const headers = new Headers(init.headers);
 
-  try {
-    const res = await fetch(`${CONFIG.p1Url}/auth/v1/health`, {
-      headers: { 'apikey': CONFIG.p1AnonKey }
-    });
+        if (activeUrl === CONFIG.p2Url) {
+            headers.set('apikey', CONFIG.p2AnonKey);
+        } else {
+            headers.set('apikey', CONFIG.p1AnonKey);
+        }
 
-    if (res.ok) {
-      activeUrl = CONFIG.p1Url;
-      activeKey = CONFIG.p1AnonKey;
-      localStorage.setItem('as_last_health_check', now.toString());
+        init.headers = headers;
 
-      // Panggil sync-back-to-p1 apabila Project 1 kembali sihat
-      fetch(`${CONFIG.p2Url}/functions/v1/sync-back-to-p1`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${CONFIG.p2AnonKey}` }
-      }).catch(() => {});
-    } else {
-      activeUrl = CONFIG.p2Url;
-      activeKey = CONFIG.p2AnonKey;
+        try {
+            const response = await originalFetch(url, init);
+            if (activeUrl === CONFIG.p1Url && (response.status === 402 || response.status >= 500)) {
+                console.warn(`[AS SHOP Router] P1 gagal (${response.status}), beralih ke Project 2...`);
+                activeUrl = CONFIG.p2Url;
+                activeAnonKey = CONFIG.p2AnonKey;
+                
+                let retryUrl = (typeof resource === 'string' ? resource : resource.url).replace(CONFIG.p1Url, CONFIG.p2Url);
+                const retryHeaders = new Headers(init.headers);
+                retryHeaders.set('apikey', CONFIG.p2AnonKey);
+                init.headers = retryHeaders;
+                return await originalFetch(retryUrl, init);
+            }
+            return response;
+        } catch (error) {
+            if (activeUrl === CONFIG.p1Url) {
+                console.warn('[AS SHOP Router] Ralat rangkaian P1, beralih ke Project 2...', error);
+                activeUrl = CONFIG.p2Url;
+                activeAnonKey = CONFIG.p2AnonKey;
+                let retryUrl = (typeof resource === 'string' ? resource : resource.url).replace(CONFIG.p1Url, CONFIG.p2Url);
+                const retryHeaders = new Headers(init.headers);
+                retryHeaders.set('apikey', CONFIG.p2AnonKey);
+                init.headers = retryHeaders;
+                return await originalFetch(retryUrl, init);
+            }
+            throw error;
+        }
+    };
+
+    function checkHealthAndSync() {
+        const lastCheck = localStorage.getItem('as_shop_last_health_check');
+        const now = Date.now();
+
+        if (!lastCheck || (now - parseInt(lastCheck)) > CONFIG.healthCheckInterval) {
+            originalFetch(`${CONFIG.p1Url}/rest/v1/`, {
+                headers: { 'apikey': CONFIG.p1AnonKey }
+            }).then(res => {
+                if (res.ok) {
+                    localStorage.setItem('as_shop_last_health_check', now.toString());
+                    if (activeUrl === CONFIG.p2Url) {
+                        console.log('[AS SHOP Router] P1 kembali sihat. Beralih semula ke P1 dan memanggil sync-back-to-p1...');
+                        activeUrl = CONFIG.p1Url;
+                        activeAnonKey = CONFIG.p1AnonKey;
+                        originalFetch(`${CONFIG.p2Url}/functions/v1/sync-back-to-p1`, {
+                            method: 'POST',
+                            headers: {
+                                'apikey': CONFIG.p2AnonKey,
+                                'Content-Type': 'application/json'
+                            }
+                        }).catch(err => console.error('[AS SHOP Router] Gagal memanggil sync-back-to-p1:', err));
+                    }
+                }
+            }).catch(() => {
+                console.warn('[AS SHOP Router] P1 masih belum sihat semasa semakan kesihatan.');
+            });
+        }
     }
-  } catch (_err) {
-    activeUrl = CONFIG.p2Url;
-    activeKey = CONFIG.p2AnonKey;
-  }
-}
 
-// Interceptor window.fetch untuk auto-failover
-const originalFetch = window.fetch;
-window.fetch = async function (input, init) {
-  let url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
-  
-  if (url.includes(CONFIG.p1Url)) {
-    url = url.replace(CONFIG.p1Url, activeUrl);
-  }
-
-  let response;
-  try {
-    response = await originalFetch(url, init);
-    if ((response.status === 402 || response.status >= 500) && activeUrl === CONFIG.p1Url) {
-      activeUrl = CONFIG.p2Url;
-      activeKey = CONFIG.p2AnonKey;
-      const fallbackUrl = (typeof input === 'string' ? input : input instanceof Request ? input.url : String(input)).replace(CONFIG.p1Url, CONFIG.p2Url);
-      response = await originalFetch(fallbackUrl, init);
-    }
-  } catch (err) {
-    if (activeUrl === CONFIG.p1Url) {
-      activeUrl = CONFIG.p2Url;
-      activeKey = CONFIG.p2AnonKey;
-      const fallbackUrl = (typeof input === 'string' ? input : input instanceof Request ? input.url : String(input)).replace(CONFIG.p1Url, CONFIG.p2Url);
-      response = await originalFetch(fallbackUrl, init);
-    } else {
-      throw err;
-    }
-  }
-
-  return response;
-};
-
-// Jalankan semakan kesihatan berkala
-setInterval(checkProject1HealthAndSync, CONFIG.healthCheckIntervalMs);
-checkProject1HealthAndSync();
+    setInterval(checkHealthAndSync, 60000);
+})();
