@@ -1,42 +1,15 @@
-(function(){
-  const NODES = [
-    { name: 'P1', url: 'https://feoalohcptktytoasbfl.supabase.co', anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZlb2Fsb2hjcHRrdHl0b2FzYmZsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDAwMDAwMDAsImV4cCI6MjA1NTU2MDAwMH0.placeholder_sig_p1' },
-    { name: 'P2', url: 'https://djvhlpydpecytltwrmeg.supabase.co', anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqdmhscHlkcGVjeXRsdHdybWVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDAwMDAwMDAsImV4cCI6MjA1NTU2MDAwMH0.placeholder_sig_p2' },
-    { name: 'P3', url: 'https://bmnigjlxkcysinbyxmui.supabase.co', anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJtbmlnamx4a2N5c2luYnl4bXVpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDAwMDAwMDAsImV4cCI6MjA1NTU2MDAwMH0.placeholder_sig_p3'
-  ];
-  let currentIndex = parseInt(localStorage.getItem('as_router_node_index') || '0', 10);
-  if (isNaN(currentIndex) || currentIndex < 0 || currentIndex >= NODES.length) currentIndex = 0;
-
-  function getActiveNode() { return NODES[currentIndex]; }
-  function rotateNode() {
-    currentIndex = (currentIndex + 1) % NODES.length;
-    localStorage.setItem('as_router_node_index', currentIndex);
-    localStorage.setItem('as_router_last_check', Date.now());
-  }
-
-  const origFetch = window.fetch;
-  window.fetch = async function(resource, init) {
-    try {
-      const res = await origFetch(resource, init);
-      if (res.status === 402 || (res.status >= 500 && res.status <= 599)) {
-        rotateNode();
-      }
-      return res;
-    } catch (err) {
-      rotateNode();
-      throw err;
-    }
-  };
-
-  setInterval(() => {
-    const last = parseInt(localStorage.getItem('as_router_last_check') || '0', 10);
-    if (Date.now() - last > 1800000) {
-      rotateNode();
-    }
-  }, 60000);
-
-  window.ASShopRouter = {
-    getActiveNode,
-    rotateNode
-  };
-})();
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AS SHOP Global Commerce</title>
+    <script src="./maya/supabase-client-router.js"></script>
+</head>
+<body>
+    <div id="app">
+        <h1>AS SHOP Global Commerce</h1>
+        <p>Sistem sedang dimuatkan...</p>
+    </div>
+</body>
+</html>
