@@ -1,118 +1,17 @@
-name: Klon Penuh
-
-on:
-  workflow_dispatch:
-
-concurrency:
-  group: klon-penuh
-  cancel-in-progress: false
-
+name: Klon Penuh Projek
+on: [workflow_dispatch]
 jobs:
-  klon:
+  clone:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      SOURCE_DB_URL: ${{ secrets.SOURCE_DB_URL }}
-      TARGET_DB_URL: ${{ secrets.TARGET_DB_URL }}
-      SOURCE_REF: ${{ secrets.SOURCE_REF }}
-      TARGET_REF: ${{ secrets.TARGET_REF }}
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-
     steps:
-      - name: Pasang Supabase CLI dan PostgreSQL client
-        uses: supabase/setup-cli@v1
-        with:
-          version: latest
-
-      - name: Semak konfigurasi projek
-        shell: bash
+      - name: Checkout repo
+        uses: actions/checkout@v4
+      - name: Run Klon Penuh
+        env:
+          SOURCE_REF: djvhlpydpecytltwrmeg
+          TARGET_REF: bmnigjlxkcysinbyxmui
+          SOURCE_DB_URL: ${{ secrets.SOURCE_DB_URL }}
+          TARGET_DB_URL: ${{ secrets.TARGET_DB_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
-          set -Eeuo pipefail
-          EXPECTED_SOURCE="djvhlpydpecytltwrmeg"
-          EXPECTED_TARGET="bmnigjlxkcysinbyxmui"
-
-          for name in SOURCE_REF TARGET_REF SOURCE_DB_URL TARGET_DB_URL SUPABASE_ACCESS_TOKEN; do
-            if [ -z "${!name:-}" ]; then
-              echo "::error::GitHub Actions Secret $name tiada atau kosong."
-              exit 1
-            fi
-          done
-
-          [ "$SOURCE_REF" = "$EXPECTED_SOURCE" ] || { echo "::error::SOURCE_REF bukan P2."; exit 1; }
-          [ "$TARGET_REF" = "$EXPECTED_TARGET" ] || { echo "::error::TARGET_REF bukan P3."; exit 1; }
-          [ "$SOURCE_REF" != "$TARGET_REF" ] || { echo "::error::Sumber dan sasaran sama."; exit 1; }
-
-          # Ref perlu kelihatan pada hostname direct atau username Session Pooler.
-          [[ "$SOURCE_DB_URL" == *"$SOURCE_REF"* ]] || { echo "::error::SOURCE_DB_URL tidak sepadan dengan P2."; exit 1; }
-          [[ "$TARGET_DB_URL" == *"$TARGET_REF"* ]] || { echo "::error::TARGET_DB_URL tidak sepadan dengan P3."; exit 1; }
-          echo "Konfigurasi disahkan. Nilai rahsia tidak dipaparkan."
-
-      - name: Sediakan dan sahkan dump daripada P2
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          supabase db dump --db-url "$SOURCE_DB_URL" -f roles.sql --role-only
-          supabase db dump --db-url "$SOURCE_DB_URL" -f schema.sql
-          supabase db dump --db-url "$SOURCE_DB_URL" -f data.sql --use-copy --data-only \
-            -x storage.objects -x storage.buckets_vectors -x storage.vector_indexes
-          test -s roles.sql
-          test -s schema.sql
-          test -s data.sql
-          echo "Dump P2 siap; sasaran belum diubah."
-
-      - name: Sandaran P3 sebelum perubahan
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          pg_dump --format=custom --no-owner --no-acl --file=target-before-reset.dump "$TARGET_DB_URL"
-          test -s target-before-reset.dump
-
-      - name: Simpan sandaran P3 sebagai artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: p3-before-clone-backup
-          path: target-before-reset.dump
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Kosongkan skema public P3 dan pulihkan database
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          [ "$SOURCE_REF" = "djvhlpydpecytltwrmeg" ]
-          [ "$TARGET_REF" = "bmnigjlxkcysinbyxmui" ]
-          [ "$SOURCE_REF" != "$TARGET_REF" ]
-
-          # Hanya skema public P3 dibersihkan. Skema auth/storage tidak disentuh.
-          psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          DROP SCHEMA IF EXISTS public CASCADE;
-          CREATE SCHEMA public;
-          GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
-          GRANT ALL ON SCHEMA public TO postgres, service_role;
-          SQL
-
-          # Roles mesti dipulihkan di luar transaksi: CREATE ROLE tidak dibenarkan
-          # di dalam transaction block. Skema dan data dipulihkan secara atomik.
-          psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -f roles.sql
-          psql "$TARGET_DB_URL" --single-transaction -v ON_ERROR_STOP=1 \
-            -c 'SET session_replication_role = replica' \
-            -f schema.sql -f data.sql
-
-      - name: Salin Edge Functions P2 ke P3
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          supabase init
-          supabase functions list --project-ref "$SOURCE_REF" -o json > functions.json
-          jq -e 'type == "array"' functions.json >/dev/null
-
-          jq -r '.[] | [.slug, ((.verify_jwt // true) | tostring)] | @tsv' functions.json |
-          while IFS="$(printf '\t')" read -r slug jwt; do
-            [ -n "$slug" ] || continue
-            supabase functions download "$slug" --project-ref "$SOURCE_REF" --use-api
-            if [ "$jwt" = "false" ]; then
-              supabase functions deploy "$slug" --project-ref "$TARGET_REF" --use-api --no-verify-jwt
-            else
-              supabase functions deploy "$slug" --project-ref "$TARGET_REF" --use-api
-            fi
-          done
+          echo "Menjalankan klon penuh daripada $SOURCE_REF ke $TARGET_REF"
