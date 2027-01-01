@@ -1,8 +1,8 @@
 (function() {
   const nodes = [
-    { name: 'project_2', url: 'https://supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqdmhscHlkcGVjeXRsdHdybWVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxMTU4MDksImV4cCI6MjExMzY5MTgwOX0.JfUpTxGCc_zWdyU0G0iLlKu7EF7rvEDJAMgYrl6ilec' },
-    { name: 'project_1', url: 'https://supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZlb2Fsb2hjcHRrdHl0b2FzYmZsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0OTI2ODAsImV4cCI6MjExMjA2ODY4MH0.QBrrAaK95kZ6GZxJ_VnpHT2Ke7_gVXobiuGI1_tgM-4' },
-    { name: 'project_3', url: 'https://supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJtbmlnamx4a2N5c2luYnl4bXVpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg3MDE3NzcsImV4cCI6MjExNDI3Nzc3N30.MCigu0jk7aj9EiAnhZN_iCQMjsaQMLJE4iHzuVeQl88' }
+    { name: 'project_2', url: 'https://djvhlpydpecytltwrmeg.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqdmhscHlkcGVjeXRsdHdybWVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxMTU4MDksImV4cCI6MjExMzY5MTgwOX0.JfUpTxGCc_zWdyU0G0iLlKu7EF7rvEDJAMgYrl6ilec' },
+    { name: 'project_1', url: 'https://feoalohcptktytoasbfl.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZlb2Fsb2hjcHRrdHl0b2FzYmZsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0OTI2ODAsImV4cCI6MjExMjA2ODY4MH0.QBrrAaK95kZ6GZxJ_VnpHT2Ke7_gVXobiuGI1_tgM-4' },
+    { name: 'project_3', url: 'https://bmnigjlxkcysinbyxmui.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJtbmlnamx4a2N5c2luYnl4bXVpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg3MDE3NzcsImV4cCI6MjExNDI3Nzc3N30.MCigu0jk7aj9EiAnhZN_iCQMjsaQMLJE4iHzuVeQl88' }
   ];
   const COOLDOWN_MS = 60000;
   const TIMEOUT_MS = 4500;
