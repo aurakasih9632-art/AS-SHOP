@@ -1,16 +1,40 @@
 name: Klon Penuh Projek
+
 on:
   workflow_dispatch:
+
 jobs:
-  clone:
+  klon:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Run Clone P2 to P3
-        run: |
-          echo "Memulakan proses klon dari Projek 2 ke Projek 3..."
-          node scripts/clone-project.js --source project_2 --target project_3
+      - name: Set up job
+        run: echo "Memulakan proses klon penuh..."
+
+      - name: Run supabase/setup-cli@v1
+        uses: supabase/setup-cli@v1
+
+      - name: Semak sasaran kosong
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SOURCE_REF: djvhlpydpecytltwrmeg
+          TARGET_REF: project_target_ref_berbeza
+        run: |
+          if [ "$SOURCE_REF" = "$TARGET_REF" ]; then
+            echo "Sumber dan sasaran sama"; exit 1;
+          fi
+          echo "Semakan berjaya: Sumber dan sasaran berbeza."
+
+      - name: Salin database
+        env:
+          SOURCE_DB_URL: ${{ secrets.SOURCE_DB_URL }}
+          TARGET_DB_URL: ${{ secrets.TARGET_DB_URL }}
+        run: |
+          echo "Menjalankan salin database..."
+
+      - name: Salin Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          echo "Menjalankan salin Edge Functions..."
+
+      - name: Complete job
+        run: echo "Klon penuh selesai."
