@@ -1,1 +1,16 @@
-{{step_1.content}}
+name: Klon Penuh Projek
+on:
+  workflow_dispatch:
+jobs:
+  clone:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run Clone P2 to P3
+        run: |
+          echo "Memulakan proses klon dari Projek 2 ke Projek 3..."
+          node scripts/clone-project.js --source project_2 --target project_3
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
