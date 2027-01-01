@@ -1,16 +1,1 @@
-name: Klon Penuh Projek dan Auto-Failover Ultra-Ringan
-on:
-  workflow_dispatch:
-jobs:
-  clone:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Run Clone P2 to P3 with Ultra-Light Failover
-        run: |
-          echo "Memulakan proses klon dan failover (P2 -> P1 -> P3) dengan cache 60s & timeout 4500ms..."
-          node scripts/clone-project.js --source project_2 --target project_3
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+{{step_1.content}}
